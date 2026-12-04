@@ -1,0 +1,933 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Baby Panda Pals</title>
+<style>
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    background: #fdf4f7;
+    font-family: "Trebuchet MS", system-ui, sans-serif;
+    color: #6b5b7b;
+    padding: 12px;
+    box-sizing: border-box;
+  }
+  h1 { margin: 0; font-size: 26px; color: #9a86b8; letter-spacing: 1px; text-align: center; }
+  #frame {
+    background: #fff;
+    padding: 12px;
+    border-radius: 18px;
+    border: 4px solid #d9c9f2;
+    box-shadow: 0 8px 0 #e9dcf7;
+  }
+  #stage { position: relative; width: min(88vw, 760px); }
+  canvas {
+    display: block;
+    width: 100%;
+    height: auto;
+    image-rendering: pixelated;
+    border-radius: 10px;
+    touch-action: none;
+    user-select: none;
+  }
+  #points, #weather {
+    position: absolute; top: 10px;
+    font-weight: bold; font-size: 15px;
+    padding: 4px 12px;
+    border-radius: 12px;
+    border: 3px solid;
+  }
+  #points { right: 10px; background: #fff7d6; border-color: #f0dc8c; color: #9a6b00; }
+  #weather { left: 10px; background: #e4f4ff; border-color: #bfe3f7; color: #4f7a96; }
+  #over {
+    position: absolute; top: 0; left: 0; right: 0; bottom: 0;
+    display: flex; align-items: center; justify-content: center;
+    background: rgba(253, 244, 247, 0.9);
+    border-radius: 10px;
+  }
+  #over.hidden { display: none; }
+  #over .card {
+    background: #fff; border: 4px solid #d9c9f2; border-radius: 16px;
+    padding: 20px 28px; text-align: center; box-shadow: 0 6px 0 #e9dcf7;
+  }
+  #over h2 { margin: 0 0 8px; color: #9a86b8; }
+  #over p { margin: 0 0 14px; line-height: 1.5; }
+  #hud { display: flex; gap: 24px; justify-content: center; flex-wrap: wrap; margin-top: 12px; }
+  .stat { display: flex; align-items: center; gap: 8px; font-weight: bold; }
+  .meter {
+    width: 180px; height: 18px;
+    background: #f5f0fb;
+    border: 3px solid #d9c9f2;
+    border-radius: 10px;
+    overflow: hidden;
+  }
+  .fill { height: 100%; width: 0%; transition: width 0.25s linear; }
+  #happyFill { background: repeating-linear-gradient(90deg, #ffb8cc 0 10px, #ffd0dc 10px 20px); }
+  #fullFill  { background: repeating-linear-gradient(90deg, #a8e6c8 0 10px, #c6f0da 10px 20px); }
+  button {
+    font: inherit; font-weight: bold; color: #6b5b7b;
+    background: #fff1b8; border: 3px solid #f0dc8c; border-radius: 12px;
+    padding: 6px 14px; cursor: pointer;
+  }
+  button:hover { background: #fff7d6; }
+  #msg { min-height: 22px; font-weight: bold; color: #9a86b8; text-align: center; }
+  #tip { font-size: 13px; opacity: 0.75; text-align: center; max-width: 620px; }
+</style>
+</head>
+<body>
+
+<h1>🐼 Baby Panda Pals 🎋</h1>
+
+<div id="frame">
+  <div id="stage">
+    <canvas id="game"></canvas>
+    <div id="points">⭐ <b id="pts">0</b></div>
+    <div id="weather">☀️ Summer</div>
+    <div id="over" class="hidden">
+      <div class="card">
+        <h2>Game Over 💔</h2>
+        <p>Pip's points ran out!<br>Highest points: <b id="bestPts">0</b></p>
+        <button id="again">Play again</button>
+      </div>
+    </div>
+  </div>
+  <div id="hud">
+    <div class="stat">Happy <div class="meter"><div id="happyFill" class="fill"></div></div></div>
+    <div class="stat">Full <div class="meter"><div id="fullFill" class="fill"></div></div></div>
+  </div>
+</div>
+
+<div id="msg"></div>
+<div id="tip">Pet Pip by stroking him · Drag bamboo 🎋 to his mouth · When he asks, drag juice 🧃, a muffler 🧣 or an umbrella ☂️ from the shelf onto him</div>
+<button id="reset">Restart</button>
+
+<script>
+// ---------- Setup ----------
+const cvs = document.getElementById('game');
+const ctx = cvs.getContext('2d');
+const msgEl = document.getElementById('msg');
+const happyFill = document.getElementById('happyFill');
+const fullFill = document.getElementById('fullFill');
+const ptsEl = document.getElementById('pts');
+const weatherEl = document.getElementById('weather');
+const overEl = document.getElementById('over');
+const bestEl = document.getElementById('bestPts');
+
+const W = 240, H = 150;             // logical pixel resolution
+cvs.width = W; cvs.height = H;
+let g = ctx;                         // current drawing context
+
+// Pastel palette
+const COL = {
+  panW: '#fffaf6', panK: '#7a6b8f', panBlush: '#ffc4d4', tear: '#a9dcf2',
+  bamG: '#b5ecc0', bamD: '#8fd6a3', bamL: '#dcf8e2',
+  trayL: '#f8dcc4', trayD: '#eec2a0',
+  crumb: '#8fd6a3', spark: '#fff0a6', ring: '#c9b8ee', gold: '#ffd166',
+  flowerP: '#ffb3c9', flowerL: '#d5c6f5', flowerY: '#fff0a0', grassD: '#a6dfbc',
+  juice: '#ffd27a', juiceD: '#ffb457', straw: '#ff9fbb',
+  scarf: '#ffb3c9', umbA: '#c9b8ee', umbB: '#ffb3c9', umbH: '#7a6b8f',
+  rain: '#a9c4f0', leaves: ['#ffb07c', '#f7c59f', '#ffd6a5', '#ffa3b5']
+};
+const HEART_COLS = ['#ff9fbb', '#ffb3c9', '#d9a6f0', '#ffc2a8'];
+
+const HEART = [
+  ".XX.XX.",
+  "XXXXXXX",
+  "XXXXXXX",
+  ".XXXXX.",
+  "..XXX..",
+  "...X..."
+];
+const SPARK = [
+  "..X..",
+  "..X..",
+  "XXXXX",
+  "..X..",
+  "..X.."
+];
+
+// Layout
+const PY = 84, GROUND = 117;
+const PANDA_MIN = 34, PANDA_MAX = 122, WALK_SPEED = 14;
+const TRAY = { x: 144, y: 84, w: 56, h: 48 };          // bamboo basket
+const SHELF = [                                         // item shelf
+  { type: 'juice',    x: 204, y: 24 },
+  { type: 'muffler',  x: 204, y: 60 },
+  { type: 'umbrella', x: 204, y: 96 }
+];
+const SLOT_W = 32, SLOT_H = 30;
+
+// Weather and rules
+const WEATHERS = ['summer', 'autumn', 'winter', 'rainy'];
+const WEATHER_INFO = {
+  summer:  { label: '☀️ Summer', need: 'juice',    item: 'juice',      ask: 'Pip wants some JUICE! 🧃' },
+  autumn:  { label: '🍂 Autumn', need: 'muffler',  item: 'a muffler',  ask: 'Chilly! Pip needs a MUFFLER 🧣' },
+  winter:  { label: '❄️ Winter', need: 'muffler',  item: 'a muffler',  ask: 'Brrr! Pip needs a MUFFLER 🧣' },
+  rainy:   { label: '🌧️ Rainy',  need: 'umbrella', item: 'an umbrella', ask: 'Rainy day! Pip needs an UMBRELLA ☂️' }
+};
+const ITEM_NAME = { bamboo: 'bamboo', juice: 'juice', muffler: 'a muffler', umbrella: 'an umbrella' };
+const WEATHER_TIME = 40;   // seconds per weather
+const UPSET_AFTER = 8;     // seconds before Pip cries about a missing weather item
+const START = { happy: 30, full: 60, points: 50 };
+
+const THEME = {
+  summer: { sky: ['#bfe9ff', '#cdf0ff', '#e0f7fb', '#fdf6d6', '#ffeccc'], ground: '#c4eed6', g2: '#a6dfbc',
+            h1: '#d7f3e5', h2: '#cdeedd', cloud: '#ffffff', sun: true, sunC: '#fff0a0', flowers: true },
+  autumn: { sky: ['#f9d3c0', '#fbdfcc', '#fbe8d6', '#f8eedd', '#f6e4d0'], ground: '#f3dbb4', g2: '#e6c08f',
+            h1: '#f6d7b0', h2: '#f1c79c', cloud: '#fff6ee', sun: true, sunC: '#ffd08a', flowers: false },
+  winter: { sky: ['#d6ebff', '#e2f0ff', '#ecf5ff', '#f4f9ff', '#fbfdff'], ground: '#e6f2fb', g2: '#d3e6f5',
+            h1: '#ffffff', h2: '#eaf4fc', cloud: '#ffffff', sun: false, sunC: '', flowers: false },
+  rainy:  { sky: ['#c5c0dd', '#cfcae3', '#d8d4ea', '#e1ddf0', '#e9e6f5'], ground: '#cbe6d6', g2: '#b5d8c4',
+            h1: '#bdd9c9', h2: '#b0cfbd', cloud: '#a9a3c6', sun: false, sunC: '', flowers: true }
+};
+
+function freshState() {
+  return {
+    happy: START.happy, full: START.full, points: START.points, peak: START.points,
+    over: false, crying: false,
+    t: 0,
+    panX: 100, act: 'idle', actT: 1.5, walkTo: 100, playT: 0,
+    eatT: 0, petT: 0, blinkT: 0, nextBlink: 2.5,
+    lossT: 4,
+    weather: 'summer', wIdx: 0, weatherT: WEATHER_TIME,
+    requestPending: true, requestT: 0,
+    wear: null, wearT: 0,
+    drag: null, hover: null, pointer: { x: 0, y: 0 },
+    down: false, petting: false, petHeartT: 0, petDist: 0,
+    particles: [], wp: [], msgTimer: 0
+  };
+}
+let S = freshState();
+let bestPts = 0;
+
+// ---------- Helpers ----------
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const pick = arr => arr[Math.floor(Math.random() * arr.length)];
+const rand = (a, b) => a + Math.random() * (b - a);
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+
+function rect(x, y, w, h, c) {
+  g.fillStyle = c;
+  g.fillRect(Math.round(x), Math.round(y), w, h);
+}
+function px(x, y, c) { rect(x, y, 1, 1, c); }
+
+// Pixel-style filled ellipse
+function blob(cx, cy, rx, ry, c) {
+  g.fillStyle = c;
+  const x0 = Math.floor(cx - rx), x1 = Math.ceil(cx + rx);
+  const y0 = Math.floor(cy - ry), y1 = Math.ceil(cy + ry);
+  for (let y = y0; y <= y1; y++) {
+    for (let x = x0; x <= x1; x++) {
+      const dx = (x + 0.5 - cx) / rx, dy = (y + 0.5 - cy) / ry;
+      if (dx * dx + dy * dy <= 1) g.fillRect(x, y, 1, 1);
+    }
+  }
+}
+
+// Draw a tiny sprite from text rows ('X' = pixel)
+function sprite(rows, x, y, c) {
+  g.fillStyle = c;
+  const ox = Math.round(x), oy = Math.round(y);
+  for (let j = 0; j < rows.length; j++)
+    for (let i = 0; i < rows[j].length; i++)
+      if (rows[j][i] === 'X') g.fillRect(ox + i, oy + j, 1, 1);
+}
+
+function drawBamboo(x, y, len) {
+  x = Math.round(x); y = Math.round(y);
+  rect(x - 2, y, 4, len, COL.bamG);
+  rect(x + 1, y, 1, len, COL.bamD);
+  for (let yy = y + 5; yy < y + len - 2; yy += 8) rect(x - 2, yy, 4, 1, COL.bamD);
+  blob(x + 4, y + 3, 4, 1.5, COL.bamL);
+  blob(x - 4, y + 7, 3.5, 1.3, COL.bamL);
+}
+
+function flower(x, y, c) {
+  rect(x, y, 1, 3, COL.grassD);
+  blob(x, y - 1, 1.6, 1.6, c);
+  px(x, y - 1, COL.flowerY);
+}
+
+function cloud(x, y, s, c = '#ffffff') {
+  blob(x, y, 9 * s, 4.5 * s, c);
+  blob(x + 5 * s, y - 3 * s, 6 * s, 5 * s, c);
+  blob(x - 5 * s, y - 2 * s, 5 * s, 4 * s, c);
+}
+
+// Small item icons (about 12x12 pixels)
+function drawItem(type, x, y) {
+  if (type === 'juice') {
+    rect(x + 8, y, 1, 4, COL.straw);
+    rect(x + 8, y, 3, 1, COL.straw);
+    rect(x + 2, y + 3, 8, 9, COL.juice);
+    rect(x + 2, y + 3, 8, 2, '#fffaf6');
+    rect(x + 4, y + 7, 4, 3, COL.juiceD);
+  } else if (type === 'muffler') {
+    rect(x, y + 2, 12, 3, COL.scarf);
+    rect(x, y + 3, 12, 1, '#ffffff');
+    rect(x + 8, y + 5, 3, 7, COL.scarf);
+    rect(x + 8, y + 8, 3, 1, '#ffffff');
+  } else if (type === 'umbrella') {
+    rect(x + 4, y, 4, 1, COL.umbA);
+    rect(x + 2, y + 1, 8, 1, COL.umbA);
+    rect(x + 1, y + 2, 10, 1, COL.umbA);
+    for (let i = 0; i < 12; i++) rect(x + i, y + 3, 1, 2, i % 4 < 2 ? COL.umbA : COL.umbB);
+    rect(x + 5, y + 5, 1, 6, COL.umbH);
+    rect(x + 3, y + 10, 3, 1, COL.umbH);
+    rect(x + 3, y + 10, 1, 2, COL.umbH);
+  }
+}
+
+// ---------- Background (rebuilt when weather changes) ----------
+const bgCanvas = document.createElement('canvas');
+bgCanvas.width = W; bgCanvas.height = H;
+
+function buildBackground(name) {
+  const th = THEME[name];
+  const prev = g;
+  g = bgCanvas.getContext('2d');
+
+  const bh = GROUND / th.sky.length;
+  th.sky.forEach((c, i) => rect(0, Math.floor(i * bh), W, Math.ceil(bh) + 1, c));
+
+  if (th.sun) {
+    blob(30, 26, 12, 12, '#fff3c4');
+    blob(30, 26, 8, 8, th.sunC);
+  }
+
+  cloud(80, 30, 1, th.cloud);
+  cloud(160, 46, 1.2, th.cloud);
+  cloud(214, 18, 0.8, th.cloud);
+
+  blob(50, GROUND + 4, 62, 26, th.h1);
+  blob(190, GROUND + 6, 70, 28, th.h2);
+
+  rect(0, GROUND, W, H - GROUND, th.ground);
+  rect(0, GROUND, W, 1, th.g2);
+  for (let x = 2; x < W; x += 9) {
+    rect(x, GROUND + 5, 2, 1, th.g2);
+    rect(x + 1, GROUND + 9 + (x % 2) * 2, 2, 1, th.g2);
+  }
+
+  if (th.flowers) {
+    const fl = [[14, 130], [38, 140], [66, 126], [120, 144], [132, 128], [24, 110], [92, 136]];
+    fl.forEach(([x, y], i) => flower(x, y, [COL.flowerP, COL.flowerL, COL.flowerY][i % 3]));
+  }
+
+  drawBamboo(8, GROUND - 52, 52);
+  drawBamboo(16, GROUND - 34, 34);
+
+  g = prev;
+}
+
+// ---------- Panda ----------
+function bobOf(t) {
+  let b = Math.sin(t * 0.004) * 1.2;
+  if (S.act === 'play') b -= Math.abs(Math.sin(S.playT * 10)) * 8;   // hopping
+  if (S.act === 'walk') b -= Math.abs(Math.sin(t * 0.02)) * 1.5;     // walk bounce
+  return Math.round(b);
+}
+function mouthPos() {
+  return { x: Math.round(S.panX), y: PY + 9 + bobOf(S.t) };
+}
+
+function drawScarf(x, y) {
+  rect(x - 8, y + 12, 16, 3, COL.scarf);
+  rect(x - 8, y + 13, 16, 1, '#ffffff');
+  rect(x + 4, y + 15, 3, 6, COL.scarf);
+}
+
+function drawUmbrella(x, y) {
+  const top = y - 30;
+  rect(x - 3, top, 6, 1, COL.umbA);
+  rect(x - 5, top + 1, 10, 1, COL.umbA);
+  rect(x - 6, top + 2, 12, 1, COL.umbA);
+  for (let i = 0; i < 12; i++) rect(x - 6 + i, top + 3, 1, 2, i % 4 < 2 ? COL.umbA : COL.umbB);
+  rect(x, top + 5, 1, 11, COL.umbH);
+}
+
+function drawJuiceCup(x, y) {
+  rect(x, y, 6, 7, COL.juice);
+  rect(x, y, 6, 2, '#fffaf6');
+  rect(x + 4, y - 4, 1, 5, COL.straw);
+}
+
+function drawPanda(t) {
+  const b = bobOf(t);
+  const shake = (S.crying && Math.floor(t / 150) % 2) ? 1 : 0;
+  const x = Math.round(S.panX) + shake, y = PY + b;
+  const K = COL.panK, Wt = COL.panW;
+  const eating = S.eatT > 0;
+  const happyEyes = !S.crying && (S.petT > 0 || S.happy >= 85);
+  const step = S.act === 'walk' && Math.floor(t / 160) % 2;
+
+  // Body and limbs
+  blob(x, y + 21, 14, 11, Wt);
+  blob(x - 7, y + 29 - (step ? 1 : 0), 4.5, 3.5, K);
+  blob(x + 7, y + 29 - (step ? 0 : 1), 4.5, 3.5, K);
+  blob(x - 13, y + 18, 3.5, 6, K);
+  if (eating) blob(x + 11, y + 11, 3.5, 5, K);     // arm raised to mouth
+  else        blob(x + 13, y + 18, 3.5, 6, K);
+
+  // Head and ears
+  blob(x, y, 16, 13, Wt);
+  blob(x - 12, y - 11, 4.5, 4.5, K);
+  blob(x + 12, y - 11, 4.5, 4.5, K);
+  blob(x - 12, y - 11, 2, 2, COL.panBlush);
+  blob(x + 12, y - 11, 2, 2, COL.panBlush);
+
+  // Eye patches
+  blob(x - 7, y - 2, 4.5, 5, K);
+  blob(x + 7, y - 2, 4.5, 5, K);
+
+  // Eyes
+  for (const ex of [x - 7, x + 7]) {
+    if (S.crying) {
+      rect(ex - 2, y - 1, 5, 1, Wt);                 // squeezed shut
+    } else if (happyEyes) {
+      px(ex - 2, y, Wt); px(ex - 1, y - 1, Wt); px(ex, y - 2, Wt);
+      px(ex + 1, y - 1, Wt); px(ex + 2, y, Wt);      // happy ^ eyes
+    } else if (S.blinkT > 0) {
+      rect(ex - 2, y - 2, 5, 1, Wt);
+    } else {
+      rect(ex - 2, y - 3, 2, 2, Wt);                 // eye shine
+    }
+  }
+
+  // Tears when crying
+  if (S.crying) {
+    const drip = Math.floor(t / 250) % 3;
+    px(x - 9, y + 4 + drip, COL.tear); px(x - 9, y + 5 + drip, COL.tear);
+    px(x + 9, y + 4 + drip, COL.tear); px(x + 9, y + 5 + drip, COL.tear);
+  }
+
+  // Nose and cheeks
+  blob(x, y + 5, 2, 1.5, K);
+  blob(x - 11, y + 5, 2.5, 1.6, COL.panBlush);
+  blob(x + 11, y + 5, 2.5, 1.6, COL.panBlush);
+
+  // Mouth
+  if (eating) {
+    const open = Math.floor(S.t / 120) % 2 === 0;
+    blob(x, y + 9, 2.2, open ? 2 : 1.2, K);
+    if (open) blob(x, y + 9.5, 1.2, 1, COL.panBlush);
+  } else if (S.crying) {
+    const open = Math.floor(t / 300) % 2 === 0;
+    blob(x, y + 10, 2, open ? 2 : 1.2, K);          // wobbly sobbing mouth
+  } else {
+    px(x - 2, y + 8, K); px(x - 1, y + 9, K); px(x, y + 9, K);
+    px(x + 1, y + 9, K); px(x + 2, y + 8, K);       // smile
+  }
+
+  // Accessories
+  if (S.wear === 'muffler') drawScarf(x, y);
+  if (S.wear === 'umbrella') drawUmbrella(x, y);
+  if (S.wear === 'juice') drawJuiceCup(x + 15, y + 8);
+}
+
+// Speech bubble showing what Pip wants
+function drawBubble(t) {
+  const x = Math.round(S.panX), y = PY + bobOf(t);
+  const need = WEATHER_INFO[S.weather].need;
+  const upset = S.requestT >= UPSET_AFTER;
+  const bx = clamp(x - 32, 2, W - 26), by = y - 42;
+  rect(bx - 1, by - 1, 24, 18, upset ? COL.flowerP : COL.ring);
+  rect(bx, by, 22, 16, '#ffffff');
+  rect(bx + 4, by + 17, 2, 2, upset ? COL.flowerP : COL.ring);
+  drawItem(need, bx + 5, by + 2);
+}
+
+// ---------- Bamboo basket and item shelf ----------
+function drawTray(t) {
+  const bob = (S.hover === 'bamboo' && !S.drag) ? Math.round(Math.sin(t * 0.012) * 1.5) : 0;
+  drawBamboo(156, 94 + bob, 26);
+  drawBamboo(168, 88 + bob, 32);
+  drawBamboo(180, 96 + bob, 24);
+
+  rect(146, 112, 52, 18, COL.trayL);
+  rect(144, 111, 56, 3, COL.trayD);
+  for (let x = 148; x < 198; x += 5) rect(x, 115, 1, 14, COL.trayD);
+  for (let y = 119; y < 130; y += 4) rect(146, y, 52, 1, COL.trayD);
+}
+
+function drawShelf(t) {
+  for (const s of SHELF) {
+    const pending = S.requestPending && WEATHER_INFO[S.weather].need === s.type;
+    const blink = pending && Math.floor(t / 400) % 2 === 0;
+    rect(s.x - 1, s.y - 1, SLOT_W + 2, SLOT_H + 2, blink ? COL.gold : COL.ring);
+    rect(s.x, s.y, SLOT_W, SLOT_H, '#ffffff');
+    drawItem(s.type, s.x + 10, s.y + 9);
+  }
+}
+
+// ---------- Weather effects ----------
+function newFx(anyY) {
+  const p = { x: rand(0, W), y: anyY ? rand(0, H) : rand(-30, -2), ph: rand(0, 6) };
+  if (S.weather === 'rainy') p.v = rand(160, 220);
+  else if (S.weather === 'winter') { p.v = rand(12, 22); p.r = Math.random() < 0.3 ? 2 : 1; }
+  else { p.v = rand(10, 18); p.c = pick(COL.leaves); }
+  return p;
+}
+function initWeatherFx() {
+  S.wp = [];
+  const count = { summer: 0, autumn: 14, winter: 36, rainy: 50 }[S.weather];
+  for (let i = 0; i < count; i++) S.wp.push(newFx(true));
+}
+function updateWeatherFx(dt) {
+  for (const p of S.wp) {
+    p.y += p.v * dt;
+    if (S.weather === 'rainy') p.x -= 30 * dt;
+    else { p.ph += dt * 2; p.x += Math.sin(p.ph) * 10 * dt; }
+    if (p.y > H + 4 || p.x < -6) {
+      Object.assign(p, newFx(false));
+      p.x = S.weather === 'rainy' ? rand(0, W + 30) : rand(0, W);
+    }
+  }
+}
+function drawWeatherFx() {
+  for (const p of S.wp) {
+    if (S.weather === 'rainy') rect(p.x, p.y, 1, 3, COL.rain);
+    else if (S.weather === 'winter') rect(p.x, p.y, p.r, p.r, '#ffffff');
+    else rect(p.x, p.y, 2, 2, p.c);
+  }
+}
+
+// ---------- Particles ----------
+function spawnHeart(x = S.panX + rand(-10, 10), y = PY - 18) {
+  S.particles.push({ type: 'heart', x, y, vx: 0, vy: -16, life: 1.1,
+                     wob: Math.random() * 6, color: pick(HEART_COLS) });
+}
+function spawnCrumb(x, y) {
+  S.particles.push({ type: 'crumb', x, y, vx: rand(-25, 25),
+                     vy: -20 - Math.random() * 25, life: 0.9, color: COL.crumb });
+}
+function spawnSpark(x, y) {
+  S.particles.push({ type: 'spark', x, y, vx: 0, vy: -8, life: 0.9,
+                     color: pick(['#fff0a6', '#ffd6e6', '#d6c8ff']) });
+}
+function popup(text, color) {
+  S.particles.push({ type: 'text', text, x: S.panX - 20, y: PY - 30, vx: 0, vy: -14, life: 1.2, color });
+}
+function updateParticles(dt) {
+  for (const p of S.particles) {
+    p.life -= dt;
+    if (p.type === 'crumb') p.vy += 90 * dt;
+    if (p.type === 'heart') { p.wob += dt * 6; p.x += Math.sin(p.wob) * 6 * dt; }
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+  }
+  S.particles = S.particles.filter(p => p.life > 0);
+}
+function drawParticles() {
+  for (const p of S.particles) {
+    g.globalAlpha = Math.min(1, p.life * 2);
+    if (p.type === 'heart') {
+      sprite(HEART, p.x - 3, p.y - 2, p.color);
+    } else if (p.type === 'spark') {
+      sprite(SPARK, p.x - 2, p.y - 2, p.color);
+    } else if (p.type === 'text') {
+      g.font = 'bold 11px Trebuchet MS, sans-serif';
+      g.textAlign = 'center';
+      g.lineWidth = 3;
+      g.strokeStyle = '#ffffff';
+      g.strokeText(p.text, p.x, p.y);
+      g.fillStyle = p.color;
+      g.fillText(p.text, p.x, p.y);
+      g.textAlign = 'left';
+    } else {
+      rect(p.x, p.y, 2, 2, p.color);
+    }
+  }
+  g.globalAlpha = 1;
+}
+
+// ---------- Sound (tiny beeps, no files needed) ----------
+let audioCtx = null;
+function beep(freq = 600, dur = 0.08, type = 'square', vol = 0.05) {
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    const o = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    o.type = type;
+    o.frequency.value = freq;
+    gain.gain.value = vol;
+    o.connect(gain);
+    gain.connect(audioCtx.destination);
+    gain.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + dur);
+    o.start();
+    o.stop(audioCtx.currentTime + dur);
+  } catch (e) { /* audio not available */ }
+}
+
+// ---------- Game actions ----------
+function setMsg(text, dur = 2.5) {
+  msgEl.textContent = text;
+  S.msgTimer = dur;
+}
+
+function setWeather(name) {
+  S.weather = name;
+  S.wIdx = WEATHERS.indexOf(name);
+  S.weatherT = WEATHER_TIME;
+  S.requestPending = true;
+  S.requestT = 0;
+  S.wear = null;
+  S.wearT = 0;
+  S.act = 'play';                 // Pip reacts to the change by hopping
+  S.playT = 0;
+  S.actT = 1.5;
+  buildBackground(name);
+  initWeatherFx();
+  const info = WEATHER_INFO[name];
+  weatherEl.textContent = info.label;
+  setMsg(`${info.label} is here! ${info.ask}`, 4);
+  beep(520, 0.12, 'triangle', 0.05);
+}
+
+function feed() {
+  S.full = Math.min(100, S.full + 22);
+  S.happy = Math.min(100, S.happy + 6);
+  S.eatT = 1.4;
+  const m = mouthPos();
+  for (let i = 0; i < 8; i++) spawnCrumb(m.x, m.y);
+  spawnHeart();
+  beep(300, 0.06, 'square', 0.05);
+  setTimeout(() => beep(380, 0.06, 'square', 0.05), 90);
+  setMsg(pick(["Nom nom nom! 🎋", "Yummy bamboo! 🎋", "Crunch crunch~ 😋"]));
+}
+
+const THANKS = {
+  juice: 'Slurp! Thank you! 🧃',
+  muffler: 'So warm and cozy! 🧣',
+  umbrella: 'Dry and happy! ☂️'
+};
+function giveItem(item) {
+  S.requestPending = false;
+  S.requestT = 0;
+  S.happy = clamp(S.happy + 12, 0, 100);
+  S.full = clamp(S.full + 6, 0, 100);
+  S.wear = item;
+  S.wearT = item === 'juice' ? 4 : Infinity;   // juice is a short sip, the others last the weather
+  for (let i = 0; i < 3; i++) spawnHeart();
+  beep(660, 0.1, 'triangle', 0.05);
+  setTimeout(() => beep(880, 0.1, 'triangle', 0.05), 100);
+  setMsg(THANKS[item], 3);
+}
+
+function wrongItem(item) {
+  S.happy = clamp(S.happy - 2, 0, 100);
+  setMsg(`Pip doesn't need ${ITEM_NAME[item]} right now 🤔`);
+  beep(220, 0.12, 'square', 0.04);
+}
+
+function celebrate() {
+  for (let i = 0; i < 14; i++) spawnSpark(S.panX + rand(-22, 22), PY - 10 + rand(-15, 15));
+  [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => beep(f, 0.15, 'triangle', 0.07), i * 120));
+}
+
+function gameOver() {
+  S.over = true;
+  S.drag = null;
+  S.petting = false;
+  S.down = false;
+  bestPts = Math.max(bestPts, S.peak);
+  bestEl.textContent = bestPts;
+  overEl.classList.remove('hidden');
+  [300, 220, 160].forEach((f, i) => setTimeout(() => beep(f, 0.25, 'sawtooth', 0.04), i * 200));
+  setMsg('Game over! Pip’s points ran out 💔', 99);
+}
+
+function resetGame() {
+  S = freshState();
+  overEl.classList.add('hidden');
+  setWeather('summer');
+  setMsg("Let's make Pip smile again! 🐼", 3);
+}
+
+// ---------- Panda movement ----------
+function updatePanda(dt) {
+  if (S.crying || S.eatT > 0) { S.act = 'idle'; S.actT = 1; return; }
+
+  if (S.act === 'idle') {
+    S.actT -= dt;
+    if (S.actT <= 0) {
+      const r = Math.random();
+      if (r < 0.55) {
+        S.act = 'walk';
+        S.walkTo = rand(PANDA_MIN, PANDA_MAX);
+        S.actT = 7;
+      } else if (r < 0.85) {
+        S.act = 'play';
+        S.playT = 0;
+        S.actT = 2.5;
+      } else {
+        S.actT = rand(1.5, 3);
+      }
+    }
+  } else if (S.act === 'walk') {
+    const diff = S.walkTo - S.panX, step = WALK_SPEED * dt;
+    if (Math.abs(diff) <= step) {
+      S.panX = S.walkTo;
+      S.act = 'idle';
+      S.actT = rand(1, 3);
+    } else {
+      S.panX += Math.sign(diff) * step;
+    }
+    S.actT -= dt;
+    if (S.actT <= 0) { S.act = 'idle'; S.actT = rand(1, 3); }
+  } else if (S.act === 'play') {
+    S.playT += dt;
+    if (Math.random() < dt * 2) spawnSpark(S.panX + rand(-14, 14), PY - 22);
+    S.actT -= dt;
+    if (S.actT <= 0) { S.act = 'idle'; S.actT = rand(1, 2); }
+  }
+}
+
+// ---------- Update ----------
+function update(dt) {
+  if (S.over) {
+    updateParticles(dt);
+    updateWeatherFx(dt);
+    updateHUD(dt);
+    return;
+  }
+
+  S.t += dt * 1000;
+
+  // Hunger and happiness
+  S.full = clamp(S.full - 0.5 * dt, 0, 100);          // hunger bar goes down over time
+  if (S.full > 40) S.happy += 0.3 * dt;
+  else if (S.full < 25) S.happy -= 0.6 * dt;
+  S.happy = clamp(S.happy, 0, 100);
+
+  // Crying rules
+  const hungerCry = S.full < 25;
+  const bothLow = S.happy < 40 && S.full < 40;
+  const weatherCry = S.requestPending && S.requestT >= UPSET_AFTER;
+  S.crying = hungerCry || bothLow || weatherCry;
+
+  // Both bars under 40%: lose 5 points every 4 seconds
+  if (bothLow) {
+    S.lossT -= dt;
+    if (S.lossT <= 0) {
+      S.lossT = 4;
+      S.points -= 5;
+      popup('-5', '#e0607e');
+    }
+  }
+
+  // Weather item not given: points drain gradually
+  if (weatherCry) S.points -= 1 * dt;
+
+  // Both bars full: +10 points
+  if (S.happy >= 100 && S.full >= 100) {
+    S.points += 10;
+    popup('+10', '#c9a200');
+    celebrate();
+    setMsg('+10 points! Pip is over the moon! 🌟', 3);
+    S.happy = 65;
+    S.full = 70;
+  }
+  S.peak = Math.max(S.peak, S.points);
+
+  // Weather request timer
+  const before = S.requestT;
+  if (S.requestPending) S.requestT += dt;
+  if (before < UPSET_AFTER && S.requestT >= UPSET_AFTER) {
+    setMsg(`Pip is crying! Give him ${WEATHER_INFO[S.weather].item} or you'll lose points! 😢`, 4);
+    beep(440, 0.2, 'sine', 0.05);
+  }
+
+  // Weather change every WEATHER_TIME seconds
+  S.weatherT -= dt;
+  if (S.weatherT <= 0) setWeather(WEATHERS[(S.wIdx + 1) % WEATHERS.length]);
+
+  // Eating
+  if (S.eatT > 0) {
+    S.eatT -= dt;
+    if (Math.random() < dt * 12) spawnCrumb(S.panX + rand(-4, 4), PY + 8);
+  }
+
+  // Petting, blinking, juice cup
+  if (S.petT > 0) S.petT -= dt;
+  S.blinkT -= dt;
+  S.nextBlink -= dt;
+  if (S.nextBlink <= 0) { S.blinkT = 0.15; S.nextBlink = 2 + Math.random() * 3; }
+  if (S.wear === 'juice') {
+    S.wearT -= dt;
+    if (S.wearT <= 0) S.wear = null;
+  }
+  if (S.petting) {
+    S.petHeartT -= dt;
+    if (S.petHeartT <= 0) { spawnHeart(); S.petHeartT = 0.35; }
+  }
+
+  updatePanda(dt);
+  updateWeatherFx(dt);
+  updateParticles(dt);
+  updateHUD(dt);
+
+  if (S.points <= 0) gameOver();
+}
+
+function updateHUD(dt) {
+  happyFill.style.width = S.happy.toFixed(1) + '%';
+  fullFill.style.width = S.full.toFixed(1) + '%';
+  ptsEl.textContent = Math.max(0, Math.floor(S.points));
+
+  S.msgTimer -= dt;
+  if (S.msgTimer <= 0 && !S.over) {
+    let hint;
+    if (S.requestPending && S.requestT >= UPSET_AFTER) hint = "Pip is crying about the weather! 😢";
+    else if (S.full < 25) hint = "Pip's tummy is rumbling... feed him bamboo! 🎋";
+    else if (S.requestPending) hint = WEATHER_INFO[S.weather].ask;
+    else if (S.happy < 40) hint = "Pip wants some pets... 💕";
+    else hint = "Pip is having a lovely time! 🐼";
+    if (msgEl.textContent !== hint) msgEl.textContent = hint;
+  }
+}
+
+// ---------- Render ----------
+function drawDrag() {
+  const p = S.pointer;
+  if (S.drag === 'bamboo') {
+    const m = mouthPos();
+    const near = dist(p, m) < 18;
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      px(m.x + Math.cos(a) * 10, m.y + Math.sin(a) * 10, near ? COL.spark : COL.ring);
+    }
+    drawBamboo(p.x, p.y - 14, 28);
+  } else {
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      px(S.panX + Math.cos(a) * 24, PY + 4 + Math.sin(a) * 24, COL.ring);
+    }
+    drawItem(S.drag, p.x - 6, p.y - 6);
+  }
+}
+
+function render() {
+  g = ctx;
+  g.drawImage(bgCanvas, 0, 0);
+  drawTray(S.t);
+  drawShelf(S.t);
+  blob(S.panX, 116, 15, 2.5, 'rgba(122,107,143,0.18)');   // shadow
+  drawPanda(S.t);
+  drawWeatherFx();
+  if (S.requestPending && !S.over) drawBubble(S.t);
+  drawParticles();
+  if (S.drag) drawDrag();
+}
+
+// ---------- Input ----------
+function toLogical(e) {
+  const r = cvs.getBoundingClientRect();
+  return { x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * H / r.height };
+}
+const inTray = p => p.x >= TRAY.x && p.x <= TRAY.x + TRAY.w && p.y >= TRAY.y && p.y <= TRAY.y + TRAY.h;
+const inPanda = p => Math.abs(p.x - S.panX) <= 24 && p.y >= PY - 24 && p.y <= PY + 34;
+
+function itemAt(p) {
+  if (inTray(p)) return 'bamboo';
+  for (const s of SHELF) {
+    if (p.x >= s.x && p.x <= s.x + SLOT_W && p.y >= s.y && p.y <= s.y + SLOT_H) return s.type;
+  }
+  return null;
+}
+
+function dropItem(item, p) {
+  if (item === 'bamboo') {
+    if (dist(p, mouthPos()) < 18 || inPanda(p)) feed();
+    return;
+  }
+  if (!inPanda(p)) return;
+  const need = WEATHER_INFO[S.weather].need;
+  if (!S.requestPending) setMsg('Pip is already happy with that! 😊');
+  else if (item === need) giveItem(item);
+  else wrongItem(item);
+}
+
+cvs.addEventListener('pointerdown', e => {
+  e.preventDefault();
+  if (S.over) return;
+  cvs.setPointerCapture(e.pointerId);
+  const p = toLogical(e);
+  S.pointer = p;
+  S.down = true;
+
+  const item = itemAt(p);
+  if (item) {
+    S.drag = item;
+    beep(700, 0.05, 'triangle', 0.04);
+  } else if (inPanda(p)) {
+    S.petting = true;
+    S.petT = 0.3;
+    S.petDist = 0;
+    S.happy = clamp(S.happy + 2, 0, 100);
+    spawnHeart();
+    S.petHeartT = 0.35;
+    beep(880, 0.07, 'triangle', 0.05);
+  }
+});
+
+cvs.addEventListener('pointermove', e => {
+  const p = toLogical(e);
+  const dx = p.x - S.pointer.x, dy = p.y - S.pointer.y;
+  S.pointer = p;
+  S.hover = itemAt(p);
+
+  if (S.down && S.petting && inPanda(p)) {
+    S.petT = 0.3;
+    S.petDist += Math.hypot(dx, dy);
+    if (S.petDist >= 7) {           // every 7 logical px of stroking = +1 happy
+      S.petDist -= 7;
+      S.happy = clamp(S.happy + 1, 0, 100);
+    }
+  }
+
+  if (S.drag) cvs.style.cursor = 'grabbing';
+  else if (S.hover) cvs.style.cursor = 'grab';
+  else if (inPanda(p)) cvs.style.cursor = 'pointer';
+  else cvs.style.cursor = 'default';
+});
+
+function endPointer(e) {
+  const p = toLogical(e);
+  if (S.drag) {
+    dropItem(S.drag, p);
+    S.drag = null;
+  }
+  S.down = false;
+  S.petting = false;
+}
+cvs.addEventListener('pointerup', endPointer);
+cvs.addEventListener('pointercancel', endPointer);
+
+// ---------- Buttons ----------
+document.getElementById('reset').addEventListener('click', resetGame);
+document.getElementById('again').addEventListener('click', resetGame);
+
+// ---------- Start ----------
+setWeather('summer');
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  update(dt);
+  render();
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
